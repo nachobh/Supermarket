@@ -1,11 +1,13 @@
 package com.supermarket.supermarket.service.impl;
 
+import com.supermarket.supermarket.dto.product.ProductRequest;
 import com.supermarket.supermarket.dto.saleDetail.SaleDetailRequest;
 import com.supermarket.supermarket.exception.InsufficientStockException;
 import com.supermarket.supermarket.exception.ResourceNotFoundException;
 import com.supermarket.supermarket.model.Product;
 import com.supermarket.supermarket.model.SaleDetail;
 import com.supermarket.supermarket.repository.ProductRepository;
+import com.supermarket.supermarket.service.ProductService;
 import com.supermarket.supermarket.service.StockService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -23,6 +25,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class StockServiceImpl implements StockService {
 
+    private final ProductService productService;
     private final ProductRepository productRepository;
 
     @Override
@@ -45,6 +48,8 @@ public class StockServiceImpl implements StockService {
 
         List<Product> products = productRepository.findAllById(totalQuantities.keySet());
 
+        products.forEach(product -> productService.updateProductVersionInNewTransaction(product.getId(), new ProductRequest()));
+
         if (products.size() != totalQuantities.size()) {
             Set<Long> foundIds = products.stream().map(Product::getId).collect(Collectors.toSet());
             List<Long> missingIds = totalQuantities.keySet().stream()
@@ -65,6 +70,31 @@ public class StockServiceImpl implements StockService {
         }
 
         return productRepository.saveAll(products);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<Product> validateStockBatch(List<SaleDetailRequest> details) {
+        if (details == null || details.isEmpty()) return List.of();
+
+        Map<Long, Integer> totalQuantities = new HashMap<>();
+        for (SaleDetailRequest item : details) {
+             totalQuantities.merge(item.getProductId(), item.getQuantity(), Integer::sum);
+        }
+
+        List<Product> products = productRepository.findAllById(totalQuantities.keySet());
+
+        if (products.size() != totalQuantities.size()) {
+             throw new ResourceNotFoundException("Some products not found");
+        }
+
+        for (Product product : products) {
+            Integer needed = totalQuantities.get(product.getId());
+            if (product.getQuantity() == null || product.getQuantity() < needed) {
+                throw new InsufficientStockException("Insufficient stock for " + product.getName());
+            }
+        }
+        return products;
     }
 
     @Override
@@ -100,5 +130,20 @@ public class StockServiceImpl implements StockService {
         }
 
         productRepository.saveAll(products);
+    }
+
+    @Override
+    @Transactional
+    public void reduceStock(Long productId, Integer quantity) {
+        if (quantity < 0) {
+            throw new IllegalArgumentException("Quantity cannot be negative");
+        }
+        Product product = productRepository.findById(productId)
+            .orElseThrow(() -> new ResourceNotFoundException("Product not found: " + productId));
+            
+        if (product.getQuantity() < quantity) {
+             throw new InsufficientStockException("Not enough stock for product " + productId);
+        }
+        productRepository.reduceStock(productId, quantity);
     }
 }

@@ -6,8 +6,12 @@ import com.supermarket.supermarket.model.Product;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.domain.Specification;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+
+import static org.springframework.transaction.annotation.Propagation.REQUIRES_NEW;
 
 public interface ProductService {
 
@@ -20,6 +24,9 @@ public interface ProductService {
     ProductResponse create(ProductRequest product);
 
     ProductResponse update(Long id, ProductRequest product);
+
+    @Transactional(propagation = REQUIRES_NEW)
+    ProductResponse updateProductVersionInNewTransaction(Long id, ProductRequest request);
 
     void delete(Long id);
 

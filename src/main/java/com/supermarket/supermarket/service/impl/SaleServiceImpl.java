@@ -3,6 +3,7 @@ package com.supermarket.supermarket.service.impl;
 import com.supermarket.supermarket.dto.sale.SaleRequest;
 import com.supermarket.supermarket.dto.sale.SaleResponse;
 import com.supermarket.supermarket.dto.saleDetail.SaleDetailRequest;
+import com.supermarket.supermarket.event.SaleCompletedEvent;
 import com.supermarket.supermarket.exception.InvalidSaleStateException;
 import com.supermarket.supermarket.exception.ResourceNotFoundException;
 import com.supermarket.supermarket.mapper.SaleMapper;
@@ -17,6 +18,7 @@ import com.supermarket.supermarket.service.SaleService;
 import com.supermarket.supermarket.service.StockService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
@@ -38,6 +40,7 @@ public class SaleServiceImpl implements SaleService {
     private final BranchRepository branchRepository;
     private final SaleMapper saleMapper;
     private final StockService stockService;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Transactional(readOnly = true)
     @Override
@@ -70,7 +73,9 @@ public class SaleServiceImpl implements SaleService {
             throw new IllegalArgumentException("Sale must contain at least one product");
         }
 
-        List<Product> updatedProducts = stockService.validateAndReduceStockBatch(detailsRequest);
+        // DEMO: Instead of direct reduction, we just validate availability
+        // Stock reduction will happen asynchronously via Event Listener
+        List<Product> updatedProducts = stockService.validateStockBatch(detailsRequest);
 
         Map<Long, Product> productMap = updatedProducts.stream()
                 .collect(Collectors.toMap(Product::getId, Function.identity()));
@@ -94,6 +99,11 @@ public class SaleServiceImpl implements SaleService {
 
         sale.getDetails().addAll(saleDetails);
         sale.setTotal(saleTotal);
+
+        // DEMO: Publish event to trigger async stock reduction (Observer Pattern)
+        for (SaleDetailRequest item : detailsRequest) {
+             eventPublisher.publishEvent(new SaleCompletedEvent(item.getProductId(), item.getQuantity()));
+        }
     }
 
     @Override

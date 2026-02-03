@@ -1,5 +1,6 @@
 package com.supermarket.supermarket.service.impl;
 
+import com.supermarket.supermarket.annotation.Restock;
 import com.supermarket.supermarket.dto.product.ProductRequest;
 import com.supermarket.supermarket.dto.product.ProductResponse;
 import com.supermarket.supermarket.exception.DuplicateResourceException;
@@ -19,6 +20,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
+
+import static org.springframework.transaction.annotation.Propagation.*;
 
 @RequiredArgsConstructor
 @Transactional
@@ -52,6 +55,7 @@ public class ProductServiceImpl implements ProductService {
     }
 
     @Override
+    @Restock(amount = 1) // DEMO: AOP Magic - Adds 10 extra units on creation
     public ProductResponse create(ProductRequest request) {
         log.info("Creating new product: {}", request.getName());
         if (productRepo.existsByName(request.getName())) {
@@ -63,6 +67,20 @@ public class ProductServiceImpl implements ProductService {
 
     @Override
     public ProductResponse update(Long id, ProductRequest request) {
+        log.info("Updating product with ID: {}", id);
+        Product product = findProduct(id);
+        if (request.getName() != null && !request.getName().equals(product.getName())) {
+            if (productRepo.existsByName(request.getName())) {
+                throw new DuplicateResourceException("Product name already in use: " + request.getName());
+            }
+        }
+        productMapper.updateEntity(request, product);
+        return productMapper.toResponse(productRepo.save(product));
+    }
+
+    @Override
+    @Transactional(propagation = REQUIRES_NEW)
+    public ProductResponse updateProductVersionInNewTransaction(Long id, ProductRequest request) {
         log.info("Updating product with ID: {}", id);
         Product product = findProduct(id);
         if (request.getName() != null && !request.getName().equals(product.getName())) {
